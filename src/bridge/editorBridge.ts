@@ -983,13 +983,12 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
     observedSlideSignature = signature;
     slideVisibilityObserver?.disconnect();
     slideVisibilityObserver = new win.IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (!visible || ensureId(visible.target) === activeSlideId) return;
-        markActiveSlide(visible.target);
-        scheduleDeckPublish();
+      () => {
+        // Observer notifications contain only slides whose thresholds changed.
+        // Choose from the full viewport and publish immediately, as on scroll:
+        // updating activeSlideId before a deferred publish can cause a scroll
+        // callback to skip the active-page update entirely until the debounce.
+        publishActiveFromViewport();
       },
       { threshold: [0.15, 0.35, 0.6, 0.85] },
     );

@@ -70,7 +70,11 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
     element.scrollIntoView();
     return performance.timeOrigin + performance.now();
   });
-  await expect(page.locator(".navigator-slide-list > button.is-active")).toContainText("Second explicit page", { timeout: 200 });
+  // Wait for the observer's actual browser timestamp rather than the polling
+  // cadence of Playwright's locator assertions. The 200 ms latency bound
+  // remains independently enforced below.
+  await page.waitForFunction(() => (window as any).__activePageTimestamp > 0);
+  await expect(page.locator(".navigator-slide-list > button.is-active")).toContainText("Second explicit page");
   const activeAt = await page.evaluate(() => (window as any).__activePageTimestamp as number);
   expect(activeAt - scrolledAt).toBeGreaterThanOrEqual(0);
   expect(activeAt - scrolledAt).toBeLessThanOrEqual(200);
@@ -136,7 +140,15 @@ test("reacts to slides inserted after bridge startup without user interaction", 
 test("clears a detached selection and republishes navigation after a framework rerender", async ({ page }) => {
   await page.goto(fixtureUrl("framework-rerender", true));
   const frame = page.frameLocator("iframe");
-  await frame.getByText("Select this text", { exact: true }).click();
+  const paragraph = frame.getByText("Select this text", { exact: true });
+  await paragraph.click();
+  await expect(paragraph).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.getByText("No element selected", { exact: true })).toHaveCount(0);
+  // Replace after selection, rather than racing browser startup against a
+  // fixed timer. This also proves the selection exists before detachment.
+  await paragraph.evaluate((element) => {
+    element.ownerDocument.dispatchEvent(new Event("fixture:rerender"));
+  });
   await expect(page.getByText("No element selected", { exact: true })).toBeVisible({ timeout: 1200 });
   await expect(frame.getByText("Framework replacement complete", { exact: true })).toBeVisible();
   await expect(page.locator(".navigator-slide-list")).toHaveAttribute("data-total-pages", "2");
