@@ -3,6 +3,7 @@ import {
   hostDocumentChangeDelay,
   markBeforeUnloadDirty,
   mergeSelectionEcho,
+  sameDeckSlides,
   shouldInstallBeforeUnload,
   shouldShowDeckHint,
 } from "./appPolicies";
@@ -65,6 +66,19 @@ describe("app policies", () => {
     expect(markBeforeUnloadDirty(event)).toBe("");
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(event.returnValue).toBe("");
+  });
+
+  it("reuses deck metadata only when every ordered slide field is unchanged", () => {
+    const one = { id: "slide-1", index: 0, title: "One", section: "", thumbnailHtml: "<h1>One</h1>" };
+    const two = { id: "slide-2", index: 1, title: "Two", section: "B", thumbnailHtml: "<h1>Two</h1>" };
+    expect(sameDeckSlides([one, two], [{ ...one }, { ...two }])).toBe(true);
+    expect(sameDeckSlides([one, two], [one])).toBe(false);
+    expect(sameDeckSlides([one, two], [two, one])).toBe(false);
+    expect(sameDeckSlides([one], [{ ...one, title: "Changed" }])).toBe(false);
+    expect(sameDeckSlides([one], [{ ...one, section: "Changed" }])).toBe(false);
+    expect(sameDeckSlides([one], [{ ...one, thumbnailHtml: "<h1>Changed</h1>" }])).toBe(false);
+    expect(sameDeckSlides([one], [{ ...one, id: "new-id" }])).toBe(false);
+    expect(sameDeckSlides([one], [{ ...one, index: 1 }])).toBe(false);
   });
 
   it("shows the deck hint only once per loaded document", () => {

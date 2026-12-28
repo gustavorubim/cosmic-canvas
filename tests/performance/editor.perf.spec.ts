@@ -51,34 +51,50 @@ test("coalesces ten keystrokes into one history transaction and one host range e
   const hostHtml = '<!doctype html><html><head><title>Host burst</title></head><body><p id="typing-target">Typing</p></body></html>';
   await page.addInitScript(({ html, version }) => {
     (window as any).__hostMessages = [];
+    (window as any).__hostDocumentDeliveries = 0;
+    let documentScheduled = false;
     (window as any).acquireVsCodeApi = () => ({
       getState: () => undefined,
       setState: () => undefined,
       postMessage(message: unknown) {
         (window as any).__hostMessages.push(message);
-        if ((message as any)?.type === "ready") {
-          setTimeout(() => window.dispatchEvent(new MessageEvent("message", {
-            data: {
-              type: "cosmicCanvas.document",
-              html,
-              fileName: "burst.html",
-              uri: "file:///burst.html",
-              extensionVersion: version,
-              vscodeVersion: "test-host",
-              baseUri: "",
-              resources: {},
-            },
-          })), 0);
+        if ((message as any)?.type === "ready" && !documentScheduled) {
+          // The app is mounted under React.StrictMode in this development
+          // harness; effects may replay the ready handshake. One simulated
+          // host session must send its document once, not remount the iframe
+          // during a real selection or typing operation.
+          documentScheduled = true;
+          setTimeout(() => {
+            (window as any).__hostDocumentDeliveries += 1;
+            window.dispatchEvent(new MessageEvent("message", {
+              data: {
+                type: "cosmicCanvas.document",
+                html,
+                fileName: "burst.html",
+                uri: "file:///burst.html",
+                extensionVersion: version,
+                vscodeVersion: "test-host",
+                baseUri: "",
+                resources: {},
+              },
+            }));
+          }, 0);
         }
       },
     });
   }, { html: hostHtml, version: packageVersion });
   await page.goto("/");
   const target = page.frameLocator("iframe").locator("#typing-target");
+  await expect(page.frameLocator("iframe").locator("html")).toHaveAttribute("data-wysiwyg-mode", "text");
+  await target.click();
+  await expect(target).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.locator(".canvas-breadcrumb .is-current")).toBeVisible();
   await target.dblclick();
+  await expect(target).toHaveAttribute("contenteditable", "true");
   await target.press("End");
   await target.pressSequentially("abcdefghij", { delay: 10 });
   await expect(target).toContainText("abcdefghij");
+  expect(await page.evaluate(() => (window as any).__hostDocumentDeliveries)).toBe(1);
   await expect.poll(
     () => page.evaluate(() => (window as any).__hostMessages.filter((message: any) => message.type === "documentEdit").length),
     { timeout: 2500 },
@@ -163,7 +179,11 @@ test("meets navigation, typing, mutation, thumbnail, and long-task budgets", asy
   const thumbnailLogBefore = await frame.locator("html").evaluate(() => (window as any).__cosmicThumbnailLog?.length || 0);
   const invalidationLogBefore = await frame.locator("html").evaluate(() => (window as any).__cosmicThumbnailInvalidations?.length || 0);
   const firstHeading = frame.locator("section.slide h1").first();
+  await firstHeading.click();
+  await expect(firstHeading).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.locator(".canvas-breadcrumb .is-current")).toBeVisible();
   await firstHeading.dblclick();
+  await expect(firstHeading).toHaveAttribute("contenteditable", "true");
   await firstHeading.press("End");
   await firstHeading.press("x");
   await page.waitForTimeout(400);
@@ -189,7 +209,12 @@ test("meets navigation, typing, mutation, thumbnail, and long-task budgets", asy
     buffer: Buffer.from(largeDocument),
   });
   const target = frame.locator("#typing-target");
+  await expect(frame.locator("html")).toHaveAttribute("data-wysiwyg-mode", "text");
+  await target.click();
+  await expect(target).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.locator(".canvas-breadcrumb .is-current")).toBeVisible();
   await target.dblclick();
+  await expect(target).toHaveAttribute("contenteditable", "true");
   for (const character of "abcdefghij") {
     const duration = await target.evaluate((element, nextCharacter) => new Promise<number>((resolvePromise) => {
       const started = performance.now();

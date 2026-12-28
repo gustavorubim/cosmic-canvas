@@ -1027,9 +1027,9 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
     slide.setAttribute("data-wysiwyg-current-slide", "true");
   }
 
-  function publishDeck() {
-    const startedAt = win.performance.now();
-    const slides = slideCandidates();
+  function publishDeck(detectedSlides?: Element[], viewportActive?: Element, detectedAt?: number) {
+    const startedAt = detectedAt ?? win.performance.now();
+    const slides = detectedSlides ?? slideCandidates();
     if (!slides.length) {
       slideVisibilityObserver?.disconnect();
       observedSlideSignature = "";
@@ -1038,7 +1038,7 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
       recordTiming("deckDetection", startedAt);
       return;
     }
-    const activeSlide = nearestSlide(slides);
+    const activeSlide = viewportActive ?? nearestSlide(slides);
     markActiveSlide(activeSlide);
     observeSlideVisibility(slides);
     post("wysiwyg-deck", {
@@ -1061,13 +1061,27 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
   }
 
   function publishActiveFromViewport() {
+    const startedAt = win.performance.now();
     const slides = slideCandidates();
-    const visible = slides
-      .map((slide) => ({ slide, area: visibleArea(slide) }))
-      .sort((a, b) => b.area - a.area)[0];
-    if (!visible || visible.area <= 0 || ensureId(visible.slide) === activeSlideId) return;
-    markActiveSlide(visible.slide);
-    publishDeck();
+    let visibleSlide: Element | null = null;
+    let largestArea = 0;
+    for (const slide of slides) {
+      const area = visibleArea(slide);
+      if (area > largestArea) {
+        visibleSlide = slide;
+        largestArea = area;
+      }
+    }
+    if (!visibleSlide || ensureId(visibleSlide) === activeSlideId) return;
+    // Maintain the existing selection precedence without marking the visible
+    // slide and then immediately marking the selected one again. The same
+    // snapshot of candidates is safe to reuse for this synchronous publish.
+    const selectedSlide = selectedElement
+      ? slides.find((slide) => slide === selectedElement || slide.contains(selectedElement))
+      : undefined;
+    const active = selectedSlide ?? visibleSlide;
+    if (ensureId(active) === activeSlideId) return;
+    publishDeck(slides, active, startedAt);
   }
 
   function publishChange(reason = "edit") {

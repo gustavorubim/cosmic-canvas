@@ -1,10 +1,12 @@
 import { ChevronRight, X } from "lucide-react";
 import { Suspense, lazy, type ChangeEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   DECK_HINT_MESSAGE,
   hostDocumentChangeDelay,
   markBeforeUnloadDirty,
   mergeSelectionEcho,
+  sameDeckSlides,
   shouldInstallBeforeUnload,
   shouldShowDeckHint,
 } from "./appPolicies";
@@ -235,6 +237,8 @@ export default function App() {
     text: string;
   } | null>(null);
   const [deckSlides, setDeckSlides] = useState<DeckSlide[]>([]);
+  const deckSlidesRef = useRef<DeckSlide[]>([]);
+  const deckActiveRef = useRef("");
   const [auditFindings, setAuditFindings] = useState<AuditFinding[]>([]);
   const [outlineItems, setOutlineItems] = useState<OutlineItem[]>([]);
   const [outlineTruncated, setOutlineTruncated] = useState(false);
@@ -387,7 +391,9 @@ export default function App() {
     documentBaseUriRef.current = baseUri;
     const revision = ++previewRevisionRef.current;
     setPreviewStatus(beginPreview(revision, html, baseUri));
-    setDeckSlides([]);
+    deckSlidesRef.current = [];
+    deckActiveRef.current = "";
+    setDeckSlides(deckSlidesRef.current);
     setAuditFindings([]);
     setActiveSlideId("");
     setPptxReport(null);
@@ -455,6 +461,7 @@ export default function App() {
   }
 
   function goToDeckSlide(slide: DeckSlide) {
+    deckActiveRef.current = slide.id;
     setActiveSlideId(slide.id);
     postCommand("go-slide", { id: slide.id });
   }
@@ -1019,8 +1026,20 @@ export default function App() {
       }
 
       if (data.type === "wysiwyg-deck") {
-        setDeckSlides(data.slides);
-        setActiveSlideId(data.activeId);
+        const sameSlides = sameDeckSlides(deckSlidesRef.current, data.slides);
+        const activeChanged = deckActiveRef.current !== data.activeId;
+        deckActiveRef.current = data.activeId;
+        if (!sameSlides) {
+          deckSlidesRef.current = data.slides;
+          setDeckSlides(data.slides);
+          setActiveSlideId(data.activeId);
+        } else if (activeChanged) {
+          // The viewport's active-page indication is latency-sensitive. A
+          // page-only publication should not schedule replacement of the
+          // unchanged slide/thumbnail array or wait for a later React task.
+          // Structural deck changes retain normal batching above.
+          flushSync(() => setActiveSlideId(data.activeId));
+        }
         if (data.slides.length && !navigatorAutoOpenedRef.current) {
           navigatorAutoOpenedRef.current = true;
           setNavigatorCollapsed(false);

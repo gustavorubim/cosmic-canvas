@@ -898,6 +898,16 @@ describe("deck detection", () => {
     win.dispatchEvent(new win.Event("scroll"));
     // A sandboxed preview must update even if requestAnimationFrame is throttled.
     expect(latestDeckMessage(messages).activeId).toBe(first.getAttribute("data-wysiwyg-id"));
+
+    // Scrolling while a selection keeps the active page unchanged must not
+    // rebuild or publish the same deck again.
+    click(win, first);
+    const previousDeckCount = messages.filter((message) => message.type === "wysiwyg-deck").length;
+    stubRect(first, { top: -550, width: 500, height: 600 });
+    stubRect(second, { top: 50, width: 500, height: 600 });
+    win.dispatchEvent(new win.Event("scroll"));
+    expect(messages.filter((message) => message.type === "wysiwyg-deck")).toHaveLength(previousDeckCount);
+    expect(latestDeckMessage(messages).activeId).toBe(first.getAttribute("data-wysiwyg-id"));
   });
 
   it("detects reveal.js leaf sections without duplicating stack parents", () => {
