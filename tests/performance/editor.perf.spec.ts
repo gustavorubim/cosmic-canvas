@@ -51,24 +51,34 @@ test("coalesces ten keystrokes into one history transaction and one host range e
   const hostHtml = '<!doctype html><html><head><title>Host burst</title></head><body><p id="typing-target">Typing</p></body></html>';
   await page.addInitScript(({ html, version }) => {
     (window as any).__hostMessages = [];
+    (window as any).__hostDocumentDeliveries = 0;
+    let documentScheduled = false;
     (window as any).acquireVsCodeApi = () => ({
       getState: () => undefined,
       setState: () => undefined,
       postMessage(message: unknown) {
         (window as any).__hostMessages.push(message);
-        if ((message as any)?.type === "ready") {
-          setTimeout(() => window.dispatchEvent(new MessageEvent("message", {
-            data: {
-              type: "cosmicCanvas.document",
-              html,
-              fileName: "burst.html",
-              uri: "file:///burst.html",
-              extensionVersion: version,
-              vscodeVersion: "test-host",
-              baseUri: "",
-              resources: {},
-            },
-          })), 0);
+        if ((message as any)?.type === "ready" && !documentScheduled) {
+          // The app is mounted under React.StrictMode in this development
+          // harness; effects may replay the ready handshake. One simulated
+          // host session must send its document once, not remount the iframe
+          // during a real selection or typing operation.
+          documentScheduled = true;
+          setTimeout(() => {
+            (window as any).__hostDocumentDeliveries += 1;
+            window.dispatchEvent(new MessageEvent("message", {
+              data: {
+                type: "cosmicCanvas.document",
+                html,
+                fileName: "burst.html",
+                uri: "file:///burst.html",
+                extensionVersion: version,
+                vscodeVersion: "test-host",
+                baseUri: "",
+                resources: {},
+              },
+            }));
+          }, 0);
         }
       },
     });
@@ -84,6 +94,7 @@ test("coalesces ten keystrokes into one history transaction and one host range e
   await target.press("End");
   await target.pressSequentially("abcdefghij", { delay: 10 });
   await expect(target).toContainText("abcdefghij");
+  expect(await page.evaluate(() => (window as any).__hostDocumentDeliveries)).toBe(1);
   await expect.poll(
     () => page.evaluate(() => (window as any).__hostMessages.filter((message: any) => message.type === "documentEdit").length),
     { timeout: 2500 },
