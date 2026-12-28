@@ -1,4 +1,4 @@
-import { type SelectedElement } from "./protocol";
+import { type DeckSlide, type SelectedElement } from "./protocol";
 
 export const DECK_HINT_MESSAGE =
   "Single-click selects, double-click edits text, and the Pages panel navigates slides.";
@@ -30,4 +30,15 @@ export function markBeforeUnloadDirty(event: Pick<BeforeUnloadEvent, "preventDef
 
 export function shouldShowDeckHint(slideCount: number, alreadyShown: boolean) {
   return slideCount > 0 && !alreadyShown;
+}
+
+export function sameDeckSlides(previous: DeckSlide[], next: DeckSlide[]) {
+  return previous.length === next.length && previous.every((slide, index) => {
+    const incoming = next[index];
+    return slide.id === incoming.id &&
+      slide.index === incoming.index &&
+      slide.title === incoming.title &&
+      slide.section === incoming.section &&
+      slide.thumbnailHtml === incoming.thumbnailHtml;
+  });
 }

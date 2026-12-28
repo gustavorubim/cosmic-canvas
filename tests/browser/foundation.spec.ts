@@ -58,9 +58,21 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
   const deckFrame = page.frameLocator("iframe");
   await expect(deckFrame.locator("html")).toHaveAttribute("data-wysiwyg-mode", "text");
   await expect(deckFrame.locator("section.slide").first()).toHaveAttribute("data-wysiwyg-current-slide", "true");
-  await page.evaluate(() => {
+  const nextSlide = deckFrame.locator("section.slide").nth(1);
+  const nextId = await nextSlide.getAttribute("data-wysiwyg-id");
+  expect(nextId).toBeTruthy();
+  await page.evaluate((id) => {
     const list = document.querySelector(".navigator-slide-list");
     (window as any).__activePageTimestamp = 0;
+    (window as any).__activePageReceived = 0;
+    const preview = document.querySelector("iframe");
+    const onDeck = (event: MessageEvent) => {
+      if (event.source === preview?.contentWindow && event.data?.type === "wysiwyg-deck" && event.data.activeId === id) {
+        (window as any).__activePageReceived = Date.now();
+        window.removeEventListener("message", onDeck, true);
+      }
+    };
+    window.addEventListener("message", onDeck, true);
     const observer = new MutationObserver(() => {
       if (list?.querySelector("button.is-active")?.textContent?.includes("Second explicit page")) {
         (window as any).__activePageTimestamp = Date.now();
@@ -68,8 +80,17 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
       }
     });
     if (list) observer.observe(list, { attributes: true, childList: true, subtree: true, attributeFilter: ["class"] });
-  });
-  const timing = await deckFrame.locator("section.slide").nth(1).evaluate((element) => {
+  }, nextId);
+  const timing = await nextSlide.evaluate((element) => {
+    const preview = element.ownerDocument.defaultView! as any;
+    preview.__fixtureActiveAt = 0;
+    const observer = new MutationObserver(() => {
+      if (element.getAttribute("data-wysiwyg-current-slide") === "true") {
+        preview.__fixtureActiveAt = Date.now();
+        observer.disconnect();
+      }
+    });
+    observer.observe(element, { attributes: true, attributeFilter: ["data-wysiwyg-current-slide"] });
     const started = Date.now();
     // scrollIntoView handles the engine's actual scroll container (which can
     // be the HTML/body element rather than window in a sandboxed iframe).
@@ -84,9 +105,16 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
   // remains independently enforced below.
   await page.waitForFunction(() => (window as any).__activePageTimestamp > 0);
   await expect(page.locator(".navigator-slide-list > button.is-active")).toContainText("Second explicit page");
-  const activeAt = await page.evaluate(() => (window as any).__activePageTimestamp as number);
+  const { activeAt, receivedAt } = await page.evaluate(() => ({
+    activeAt: (window as any).__activePageTimestamp as number,
+    receivedAt: (window as any).__activePageReceived as number,
+  }));
+  const frameActiveAt = await nextSlide.evaluate((element) => (element.ownerDocument.defaultView! as any).__fixtureActiveAt as number);
+  expect(frameActiveAt).toBeGreaterThan(0);
+  expect(receivedAt).toBeGreaterThan(0);
   expect(activeAt - timing.started).toBeGreaterThanOrEqual(0);
-  expect(activeAt - timing.scrolledAt, `scroll call took ${timing.scrolledAt - timing.started} ms`).toBeLessThanOrEqual(200);
+  const stages = `native scroll ${timing.scrolledAt - timing.started} ms; frame active ${frameActiveAt - timing.scrolledAt} ms after scroll; host receipt ${receivedAt - timing.scrolledAt} ms after scroll; host DOM commit ${activeAt - receivedAt} ms after receipt`;
+  expect(activeAt - timing.scrolledAt, stages).toBeLessThanOrEqual(200);
 });
 
 test("separates element selection from explicit text editing", async ({ page }) => {
