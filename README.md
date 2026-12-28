@@ -10,7 +10,7 @@ Cosmic Canvas is a free WYSIWYG HTML editor for visually polishing HTML without 
 
 ### In VS Code
 
-1. Download the `.vsix` file from [Releases](https://github.com/gustavorubim/cosmic-canvas/releases).
+1. Download `cosmic-canvas-<version>.vsix` from [Releases](https://github.com/gustavorubim/cosmic-canvas/releases).
 2. In the Extensions view, select **Install from VSIX…**, then choose the file.
 3. Open an HTML file with **Open With… > Cosmic Canvas**, or select **Cosmic Canvas: Open Current HTML File** in the command palette.
 
