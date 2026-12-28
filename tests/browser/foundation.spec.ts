@@ -67,11 +67,10 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
     if (list) observer.observe(list, { attributes: true, childList: true, subtree: true, attributeFilter: ["class"] });
   });
   const scrolledAt = await page.frameLocator("iframe").locator("section.slide").nth(1).evaluate((element) => {
-    const preview = element.ownerDocument.defaultView!;
-    const top = preview.scrollY + element.getBoundingClientRect().top;
     const started = Date.now();
-    // Scroll the preview viewport itself, not outer ancestors of its iframe.
-    preview.scrollTo({ top, behavior: "instant" });
+    // scrollIntoView handles the engine's actual scroll container (which can
+    // be the HTML/body element rather than window in a sandboxed iframe).
+    element.scrollIntoView({ behavior: "instant", block: "start" });
     return started;
   });
   // Wait for the observer's actual browser timestamp rather than the polling
