@@ -75,7 +75,12 @@ test("coalesces ten keystrokes into one history transaction and one host range e
   }, { html: hostHtml, version: packageVersion });
   await page.goto("/");
   const target = page.frameLocator("iframe").locator("#typing-target");
+  await expect(page.frameLocator("iframe").locator("html")).toHaveAttribute("data-wysiwyg-mode", "text");
+  await target.click();
+  await expect(target).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.locator(".canvas-breadcrumb .is-current")).toBeVisible();
   await target.dblclick();
+  await expect(target).toHaveAttribute("contenteditable", "true");
   await target.press("End");
   await target.pressSequentially("abcdefghij", { delay: 10 });
   await expect(target).toContainText("abcdefghij");
@@ -163,7 +168,11 @@ test("meets navigation, typing, mutation, thumbnail, and long-task budgets", asy
   const thumbnailLogBefore = await frame.locator("html").evaluate(() => (window as any).__cosmicThumbnailLog?.length || 0);
   const invalidationLogBefore = await frame.locator("html").evaluate(() => (window as any).__cosmicThumbnailInvalidations?.length || 0);
   const firstHeading = frame.locator("section.slide h1").first();
+  await firstHeading.click();
+  await expect(firstHeading).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.locator(".canvas-breadcrumb .is-current")).toBeVisible();
   await firstHeading.dblclick();
+  await expect(firstHeading).toHaveAttribute("contenteditable", "true");
   await firstHeading.press("End");
   await firstHeading.press("x");
   await page.waitForTimeout(400);
@@ -189,7 +198,12 @@ test("meets navigation, typing, mutation, thumbnail, and long-task budgets", asy
     buffer: Buffer.from(largeDocument),
   });
   const target = frame.locator("#typing-target");
+  await expect(frame.locator("html")).toHaveAttribute("data-wysiwyg-mode", "text");
+  await target.click();
+  await expect(target).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.locator(".canvas-breadcrumb .is-current")).toBeVisible();
   await target.dblclick();
+  await expect(target).toHaveAttribute("contenteditable", "true");
   for (const character of "abcdefghij") {
     const duration = await target.evaluate((element, nextCharacter) => new Promise<number>((resolvePromise) => {
       const started = performance.now();
