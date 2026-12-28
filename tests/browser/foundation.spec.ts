@@ -55,6 +55,9 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
   await page.goto(fixtureUrl("explicit-deck"));
   await expect(page.locator(".navigator-slide-list")).toHaveAttribute("data-total-pages", "2");
   await expect(page.locator(".navigator-slide-list > button.is-active")).toContainText("First explicit page");
+  const deckFrame = page.frameLocator("iframe");
+  await expect(deckFrame.locator("html")).toHaveAttribute("data-wysiwyg-mode", "text");
+  await expect(deckFrame.locator("section.slide").first()).toHaveAttribute("data-wysiwyg-current-slide", "true");
   await page.evaluate(() => {
     const list = document.querySelector(".navigator-slide-list");
     (window as any).__activePageTimestamp = 0;
@@ -66,12 +69,15 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
     });
     if (list) observer.observe(list, { attributes: true, childList: true, subtree: true, attributeFilter: ["class"] });
   });
-  const scrolledAt = await page.frameLocator("iframe").locator("section.slide").nth(1).evaluate((element) => {
+  const timing = await deckFrame.locator("section.slide").nth(1).evaluate((element) => {
     const started = Date.now();
     // scrollIntoView handles the engine's actual scroll container (which can
     // be the HTML/body element rather than window in a sandboxed iframe).
     element.scrollIntoView({ behavior: "instant", block: "start" });
-    return started;
+    // The original latency contract begins after the browser scrolls. Keep
+    // the complete scroll-call duration separately so a stale update cannot
+    // satisfy the assertion (nor can slower native scrolling inflate it).
+    return { started, scrolledAt: Date.now() };
   });
   // Wait for the observer's actual browser timestamp rather than the polling
   // cadence of Playwright's locator assertions. The 200 ms latency bound
@@ -79,8 +85,8 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
   await page.waitForFunction(() => (window as any).__activePageTimestamp > 0);
   await expect(page.locator(".navigator-slide-list > button.is-active")).toContainText("Second explicit page");
   const activeAt = await page.evaluate(() => (window as any).__activePageTimestamp as number);
-  expect(activeAt - scrolledAt).toBeGreaterThanOrEqual(0);
-  expect(activeAt - scrolledAt).toBeLessThanOrEqual(200);
+  expect(activeAt - timing.started).toBeGreaterThanOrEqual(0);
+  expect(activeAt - timing.scrolledAt, `scroll call took ${timing.scrolledAt - timing.started} ms`).toBeLessThanOrEqual(200);
 });
 
 test("separates element selection from explicit text editing", async ({ page }) => {
@@ -124,7 +130,14 @@ test("groups a typing burst into one incremental history transaction", async ({ 
   const frame = page.frameLocator("iframe");
   await expect(frame.getByText("This fixture verifies ordinary bridge readiness.", { exact: true })).toBeVisible();
   const paragraph = frame.locator("p");
+  await expect(frame.locator("html")).toHaveAttribute("data-wysiwyg-mode", "text");
+  // Select before beginning the measured typing burst. First selection
+  // changes the editor shell layout by showing the breadcrumb.
+  await paragraph.click();
+  await expect(paragraph).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.locator(".canvas-breadcrumb .is-current")).toBeVisible();
   await paragraph.dblclick();
+  await expect(paragraph).toHaveAttribute("contenteditable", "true");
   await paragraph.press("End");
   await paragraph.pressSequentially("1234567890", { delay: 10 });
   await expect(paragraph).toContainText("1234567890");
