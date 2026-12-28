@@ -4,6 +4,10 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   quality:
@@ -67,8 +71,9 @@ jobs:
           name: performance-report
           path: tmp/verification/performance/latest.json
 
+  # Run this compatibility gate on pull requests as well as main; a release-only
+  # browser regression should not reach the default branch before it is visible.
   release-browser-matrix:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

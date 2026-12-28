@@ -5,12 +5,12 @@
   <section class="slide" data-title="Stable page"><h1>Stable page</h1></section>
 </main>
 <script>
-  setTimeout(() => {
+  document.addEventListener("fixture:rerender", () => {
     const previous = document.querySelector("#replace-me");
     const replacement = document.createElement("p");
     replacement.id = "replacement";
     replacement.textContent = "Framework replacement complete";
     previous.replaceWith(replacement);
-  }, 400);
+  }, { once: true });
 </script>
 </body></html>

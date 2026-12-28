@@ -860,6 +860,46 @@ describe("caret placement", () => {
 });
 
 describe("deck detection", () => {
+  it("publishes the visible page immediately when observer thresholds change", () => {
+    const { win, messages } = createWindow(
+      '<main><section class="slide"><h1>First</h1></section><section class="slide"><h1>Second</h1></section></main>',
+    );
+    const [first, second] = Array.from(win.document.querySelectorAll("section"));
+    stubRect(first, { top: 0, width: 500, height: 600 });
+    stubRect(second, { top: win.innerHeight + 50, width: 500, height: 600 });
+    let notify: IntersectionObserverCallback | undefined;
+    class Observer {
+      constructor(callback: IntersectionObserverCallback) { notify = callback; }
+      observe() {}
+      disconnect() {}
+    }
+    Object.defineProperty(win, "IntersectionObserver", { value: Observer });
+    installEditorBridge(win);
+    expect(latestDeckMessage(messages).activeId).toBe(first.getAttribute("data-wysiwyg-id"));
+
+    stubRect(first, { top: -550, width: 500, height: 600 });
+    stubRect(second, { top: 50, width: 500, height: 600 });
+    // Only the first slide crossed a threshold. The second is nevertheless
+    // the active page; it must be published without waiting for the debounce.
+    expect(notify).toBeDefined();
+    notify!([{
+      target: first,
+      isIntersecting: true,
+      intersectionRatio: 0.08,
+      boundingClientRect: first.getBoundingClientRect(),
+      intersectionRect: first.getBoundingClientRect(),
+      rootBounds: null,
+      time: 0,
+    }], {} as IntersectionObserver);
+    expect(latestDeckMessage(messages).activeId).toBe(second.getAttribute("data-wysiwyg-id"));
+
+    stubRect(first, { top: 0, width: 500, height: 600 });
+    stubRect(second, { top: 650, width: 500, height: 600 });
+    win.dispatchEvent(new win.Event("scroll"));
+    // A sandboxed preview must update even if requestAnimationFrame is throttled.
+    expect(latestDeckMessage(messages).activeId).toBe(first.getAttribute("data-wysiwyg-id"));
+  });
+
   it("detects reveal.js leaf sections without duplicating stack parents", () => {
     const { win, messages } = createWindow(REVEAL_DECK_HTML);
     installKeyboardFence(win);

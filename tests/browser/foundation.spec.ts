@@ -60,17 +60,24 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
     (window as any).__activePageTimestamp = 0;
     const observer = new MutationObserver(() => {
       if (list?.querySelector("button.is-active")?.textContent?.includes("Second explicit page")) {
-        (window as any).__activePageTimestamp = performance.timeOrigin + performance.now();
+        (window as any).__activePageTimestamp = Date.now();
         observer.disconnect();
       }
     });
     if (list) observer.observe(list, { attributes: true, childList: true, subtree: true, attributeFilter: ["class"] });
   });
   const scrolledAt = await page.frameLocator("iframe").locator("section.slide").nth(1).evaluate((element) => {
-    element.scrollIntoView();
-    return performance.timeOrigin + performance.now();
+    const started = Date.now();
+    // scrollIntoView handles the engine's actual scroll container (which can
+    // be the HTML/body element rather than window in a sandboxed iframe).
+    element.scrollIntoView({ behavior: "instant", block: "start" });
+    return started;
   });
-  await expect(page.locator(".navigator-slide-list > button.is-active")).toContainText("Second explicit page", { timeout: 200 });
+  // Wait for the observer's actual browser timestamp rather than the polling
+  // cadence of Playwright's locator assertions. The 200 ms latency bound
+  // remains independently enforced below.
+  await page.waitForFunction(() => (window as any).__activePageTimestamp > 0);
+  await expect(page.locator(".navigator-slide-list > button.is-active")).toContainText("Second explicit page");
   const activeAt = await page.evaluate(() => (window as any).__activePageTimestamp as number);
   expect(activeAt - scrolledAt).toBeGreaterThanOrEqual(0);
   expect(activeAt - scrolledAt).toBeLessThanOrEqual(200);
@@ -136,7 +143,15 @@ test("reacts to slides inserted after bridge startup without user interaction", 
 test("clears a detached selection and republishes navigation after a framework rerender", async ({ page }) => {
   await page.goto(fixtureUrl("framework-rerender", true));
   const frame = page.frameLocator("iframe");
-  await frame.getByText("Select this text", { exact: true }).click();
+  const paragraph = frame.getByText("Select this text", { exact: true });
+  await paragraph.click();
+  await expect(paragraph).toHaveAttribute("data-wysiwyg-selected", "true");
+  await expect(page.getByText("No element selected", { exact: true })).toHaveCount(0);
+  // Replace after selection, rather than racing browser startup against a
+  // fixed timer. This also proves the selection exists before detachment.
+  await paragraph.evaluate((element) => {
+    element.ownerDocument.dispatchEvent(new Event("fixture:rerender"));
+  });
   await expect(page.getByText("No element selected", { exact: true })).toBeVisible({ timeout: 1200 });
   await expect(frame.getByText("Framework replacement complete", { exact: true })).toBeVisible();
   await expect(page.locator(".navigator-slide-list")).toHaveAttribute("data-total-pages", "2");

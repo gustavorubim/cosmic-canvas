@@ -775,7 +775,6 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
   let inputTimer = 0;
   let deckTimer = 0;
   let outlineTimer = 0;
-  let activeScrollFrame = 0;
   let operationCounter = 0;
   let activeSlideId = "";
   let forceTimeline = false;
@@ -983,13 +982,12 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
     observedSlideSignature = signature;
     slideVisibilityObserver?.disconnect();
     slideVisibilityObserver = new win.IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (!visible || ensureId(visible.target) === activeSlideId) return;
-        markActiveSlide(visible.target);
-        scheduleDeckPublish();
+      () => {
+        // Observer notifications contain only slides whose thresholds changed.
+        // Choose from the full viewport and publish immediately, as on scroll:
+        // updating activeSlideId before a deferred publish can cause a scroll
+        // callback to skip the active-page update entirely until the debounce.
+        publishActiveFromViewport();
       },
       { threshold: [0.15, 0.35, 0.6, 0.85] },
     );
@@ -3269,8 +3267,11 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
   win.addEventListener(
     "scroll",
     () => {
-      win.cancelAnimationFrame(activeScrollFrame);
-      activeScrollFrame = win.requestAnimationFrame(publishActiveFromViewport);
+      // The sandboxed preview has an opaque origin. WebKit can throttle
+      // requestAnimationFrame in such an iframe, delaying navigation updates
+      // well past the scroll itself. Scroll events already arrive at the
+      // browser's update cadence; publish only when the active page changes.
+      publishActiveFromViewport();
       updateChip();
     },
     true,
