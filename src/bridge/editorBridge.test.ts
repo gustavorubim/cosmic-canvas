@@ -892,6 +892,12 @@ describe("deck detection", () => {
       time: 0,
     }], {} as IntersectionObserver);
     expect(latestDeckMessage(messages).activeId).toBe(second.getAttribute("data-wysiwyg-id"));
+
+    stubRect(first, { top: 0, width: 500, height: 600 });
+    stubRect(second, { top: 650, width: 500, height: 600 });
+    win.dispatchEvent(new win.Event("scroll"));
+    // A sandboxed preview must update even if requestAnimationFrame is throttled.
+    expect(latestDeckMessage(messages).activeId).toBe(first.getAttribute("data-wysiwyg-id"));
   });
 
   it("detects reveal.js leaf sections without duplicating stack parents", () => {

@@ -60,15 +60,19 @@ test("tracks the active explicit page promptly after scrolling", async ({ page }
     (window as any).__activePageTimestamp = 0;
     const observer = new MutationObserver(() => {
       if (list?.querySelector("button.is-active")?.textContent?.includes("Second explicit page")) {
-        (window as any).__activePageTimestamp = performance.timeOrigin + performance.now();
+        (window as any).__activePageTimestamp = Date.now();
         observer.disconnect();
       }
     });
     if (list) observer.observe(list, { attributes: true, childList: true, subtree: true, attributeFilter: ["class"] });
   });
   const scrolledAt = await page.frameLocator("iframe").locator("section.slide").nth(1).evaluate((element) => {
-    element.scrollIntoView();
-    return performance.timeOrigin + performance.now();
+    const preview = element.ownerDocument.defaultView!;
+    const top = preview.scrollY + element.getBoundingClientRect().top;
+    const started = Date.now();
+    // Scroll the preview viewport itself, not outer ancestors of its iframe.
+    preview.scrollTo({ top, behavior: "instant" });
+    return started;
   });
   // Wait for the observer's actual browser timestamp rather than the polling
   // cadence of Playwright's locator assertions. The 200 ms latency bound

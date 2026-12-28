@@ -775,7 +775,6 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
   let inputTimer = 0;
   let deckTimer = 0;
   let outlineTimer = 0;
-  let activeScrollFrame = 0;
   let operationCounter = 0;
   let activeSlideId = "";
   let forceTimeline = false;
@@ -3268,8 +3267,11 @@ export function installEditorBridge(win: CosmicWindow = window as CosmicWindow, 
   win.addEventListener(
     "scroll",
     () => {
-      win.cancelAnimationFrame(activeScrollFrame);
-      activeScrollFrame = win.requestAnimationFrame(publishActiveFromViewport);
+      // The sandboxed preview has an opaque origin. WebKit can throttle
+      // requestAnimationFrame in such an iframe, delaying navigation updates
+      // well past the scroll itself. Scroll events already arrive at the
+      // browser's update cadence; publish only when the active page changes.
+      publishActiveFromViewport();
       updateChip();
     },
     true,
